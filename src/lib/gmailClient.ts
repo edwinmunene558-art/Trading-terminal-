@@ -36,24 +36,31 @@ export const WORKSPACE_SCOPES = [
 
 export const GMAIL_SCOPES = WORKSPACE_SCOPES;
 
-// Clean up any legacy default Firebase auth persistence so owner Gmail never auto-populates for buyers
-const defaultApp = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
-const defaultAuth = getAuth(defaultApp);
-signOut(defaultAuth).catch(() => {});
+let buyerAuth: ReturnType<typeof getAuth> | null = null;
+let ownerAuth: ReturnType<typeof getAuth> | null = null;
 
-// Isolated Buyer Firebase Auth instance (session-only, never shares owner session)
-const buyerApp =
-  getApps().find((a) => a.name === 'crafis-buyer-auth') ||
-  initializeApp(firebaseConfig, 'crafis-buyer-auth');
-const buyerAuth = getAuth(buyerApp);
-setPersistence(buyerAuth, browserSessionPersistence).catch(() => {});
+try {
+  // Clean up any legacy default Firebase auth persistence so owner Gmail never auto-populates for buyers
+  const defaultApp = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
+  const defaultAuth = getAuth(defaultApp);
+  signOut(defaultAuth).catch(() => {});
 
-// Isolated Owner Workspace Firebase Auth instance (strictly in-memory)
-const ownerApp =
-  getApps().find((a) => a.name === 'crafis-owner-workspace') ||
-  initializeApp(firebaseConfig, 'crafis-owner-workspace');
-const ownerAuth = getAuth(ownerApp);
-setPersistence(ownerAuth, inMemoryPersistence).catch(() => {});
+  // Isolated Buyer Firebase Auth instance (session-only, never shares owner session)
+  const buyerApp =
+    getApps().find((a) => a.name === 'crafis-buyer-auth') ||
+    initializeApp(firebaseConfig, 'crafis-buyer-auth');
+  buyerAuth = getAuth(buyerApp);
+  setPersistence(buyerAuth, browserSessionPersistence).catch(() => {});
+
+  // Isolated Owner Workspace Firebase Auth instance (strictly in-memory)
+  const ownerApp =
+    getApps().find((a) => a.name === 'crafis-owner-workspace') ||
+    initializeApp(firebaseConfig, 'crafis-owner-workspace');
+  ownerAuth = getAuth(ownerApp);
+  setPersistence(ownerAuth, inMemoryPersistence).catch(() => {});
+} catch {
+  // Keep storefront operational even in browsers/WebViews where storage is restricted
+}
 
 // Lightweight Google/Gmail identity provider for buyers (email & profile only, always prompt account picker)
 const buyerProvider = new GoogleAuthProvider();
@@ -87,6 +94,9 @@ export async function signInBuyerWithGmail(): Promise<{
   user: User;
   idToken: string;
 }> {
+  if (!buyerAuth) {
+    throw new Error('Google sign-in is unavailable in this browser privacy mode. Enter your Gmail address above instead.');
+  }
   isSigningIn = true;
   try {
     const result = await signInWithPopup(buyerAuth, buyerProvider);
@@ -98,10 +108,12 @@ export async function signInBuyerWithGmail(): Promise<{
 }
 
 export async function signOutBuyerGmail(): Promise<void> {
-  await signOut(buyerAuth);
+  if (!buyerAuth) return;
+  await signOut(buyerAuth).catch(() => {});
 }
 
 export function onFirebaseBuyerAuthChange(callback: (user: User | null) => void) {
+  if (!buyerAuth) return () => {};
   return onAuthStateChanged(buyerAuth, callback);
 }
 
@@ -109,6 +121,10 @@ export function initGmailAuth(
   onConnected: (user: User, token: string) => void,
   onDisconnected: () => void,
 ) {
+  if (!ownerAuth) {
+    onDisconnected();
+    return () => {};
+  }
   return onAuthStateChanged(ownerAuth, (user) => {
     if (user && cachedAccessToken) {
       onConnected(user, cachedAccessToken);
@@ -122,6 +138,9 @@ export function initGmailAuth(
 }
 
 export async function connectOwnerGmail(): Promise<{ user: User; accessToken: string }> {
+  if (!ownerAuth) {
+    throw new Error('Google Workspace sign-in is unavailable in this browser context.');
+  }
   isSigningIn = true;
   try {
     const result = await signInWithPopup(ownerAuth, provider);
@@ -138,7 +157,8 @@ export async function connectOwnerGmail(): Promise<{ user: User; accessToken: st
 
 export async function disconnectOwnerGmail(): Promise<void> {
   cachedAccessToken = null;
-  await signOut(ownerAuth);
+  if (!ownerAuth) return;
+  await signOut(ownerAuth).catch(() => {});
 }
 
 export function getGmailAccessToken(): string | null {

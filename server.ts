@@ -24,12 +24,22 @@ import type {
 } from './src/types.ts';
 
 const PORT = Number(process.env.PORT || 3000);
-const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE);
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_FILE = path.join(DATA_DIR, 'store.json');
 const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
 const DIST_DIR = path.resolve(process.cwd(), 'dist');
+const DIST_INDEX = path.join(DIST_DIR, 'index.html');
+
+const isDevCommand =
+  process.env.NODE_ENV === 'development' ||
+  process.env.npm_lifecycle_event === 'dev' ||
+  process.execArgv.some((arg) => arg.includes('tsx'));
+const hasBuiltDist = fs.existsSync(DIST_INDEX);
+const isProduction =
+  hasBuiltDist &&
+  !isDevCommand &&
+  (process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE));
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -1949,12 +1959,12 @@ async function startServer() {
         res.status(404).json({ error: 'API route not found.' });
         return;
       }
-      res.sendFile(path.join(DIST_DIR, 'index.html'));
+      res.sendFile(DIST_INDEX);
     });
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, allowedHosts: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
