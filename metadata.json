@@ -1,0 +1,8 @@
+{
+  "name": "CRAFIS MG SHOP",
+  "description": "Curated multi-category storefront for Men, Women, Kids, Cosmetics, and Shoes with direct WhatsApp owner payment guidance, real-time inventory synchronization, and automated order tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

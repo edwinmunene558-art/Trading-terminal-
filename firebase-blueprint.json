@@ -1,0 +1,489 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Buyer profile synced across devices with Google sign-in and SMS/Email preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "deliveryAddress": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "preferredSize": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "smsOptIn": {
+          "type": "boolean"
+        },
+        "emailOptIn": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "smsOptIn", "emailOptIn", "createdAt", "updatedAt"]
+    },
+    "CartItem": {
+      "title": "CartItem",
+      "description": "Real-time multi-device shopping cart item belonging to a signed-in buyer.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "category": {
+          "type": "string",
+          "enum": ["men", "women", "kids", "cosmetics", "shoes"]
+        },
+        "priceKes": {
+          "type": "number"
+        },
+        "selectedVariant": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "productId", "title", "category", "priceKes", "selectedVariant", "quantity", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Catalog item across Men, Women, Kids, Cosmetics, and Shoes with real-time stock and owner-guided WhatsApp payment info.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sku": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["men", "women", "kids", "cosmetics", "shoes"]
+        },
+        "subcategory": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "paymentDescription": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "priceKes": {
+          "type": "number"
+        },
+        "stock": {
+          "type": "integer"
+        },
+        "lowStockThreshold": {
+          "type": "integer"
+        },
+        "variants": {
+          "type": "array"
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "sku", "title", "category", "subcategory", "description", "paymentDescription", "priceKes", "stock", "lowStockThreshold", "variants", "imageUrl", "active", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order where owner shares payment instructions on WhatsApp and manages fulfillment status.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderNumber": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32
+        },
+        "buyerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "buyerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "buyerEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "buyerPhone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32
+        },
+        "deliveryAddress": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "items": {
+          "type": "array"
+        },
+        "totalKes": {
+          "type": "number"
+        },
+        "amountPaidKes": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Awaiting Payment", "Payment Confirmed", "Preparing", "Dispatched", "Delivered", "Cancelled"]
+        },
+        "trackingNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "whatsappConsulted": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "orderNumber", "buyerId", "buyerName", "buyerEmail", "buyerPhone", "deliveryAddress", "city", "items", "totalKes", "amountPaidKes", "status", "whatsappConsulted", "createdAt", "updatedAt"]
+    },
+    "NotificationReceipt": {
+      "title": "NotificationReceipt",
+      "description": "Automated Email and SMS order confirmation and status update record.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderNumber": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32
+        },
+        "buyerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "triggerStatus": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "recipientEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "recipientPhone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "emailSubject": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "emailBody": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "smsBody": {
+          "type": "string",
+          "maxLength": 480
+        },
+        "emailStatus": {
+          "type": "string",
+          "enum": ["sent_smtp", "dispatched_receipt"]
+        },
+        "smsStatus": {
+          "type": "string",
+          "enum": ["sent_sms", "dispatched_receipt"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "orderId", "orderNumber", "buyerId", "triggerStatus", "recipientEmail", "recipientPhone", "emailSubject", "emailBody", "smsBody", "emailStatus", "smsStatus", "createdAt"]
+    },
+    "ActivityEvent": {
+      "title": "ActivityEvent",
+      "description": "Real-time commerce and operational event stream monitored by the AI Tracking Agent.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "eventType": {
+          "type": "string",
+          "enum": ["buyer_signup", "cart_add", "whatsapp_inquiry", "order_created", "payment_confirmed", "inventory_update", "order_status_change", "low_stock_alert", "ai_catalog_drop"]
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "metadataText": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["info", "attention", "urgent"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "actorId", "eventType", "summary", "severity", "createdAt"]
+    },
+    "OwnerAlert": {
+      "title": "OwnerAlert",
+      "description": "AI agent alert and recommended action pushed to the Owner Dashboard.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "insight": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "recommendedAction": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["normal", "high", "critical"]
+        },
+        "acknowledged": {
+          "type": "boolean"
+        },
+        "relatedEventCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "title", "insight", "recommendedAction", "priority", "acknowledged", "relatedEventCount", "createdAt", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized store owner or operations manager UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "manager"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated buyer profile and contact preferences."
+    },
+    "/users/{userId}/cart/{cartItemId}": {
+      "schema": { "$ref": "#/entities/CartItem" },
+      "description": "Real-time multi-device cart items for a buyer."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Storefront catalog across Men, Women, Kids, Cosmetics, and Shoes."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Orders with owner-guided WhatsApp payment and real-time fulfillment status."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationReceipt" },
+      "description": "Automated Email and SMS order confirmation and status update records."
+    },
+    "/activity_events/{eventId}": {
+      "schema": { "$ref": "#/entities/ActivityEvent" },
+      "description": "Real-time store event stream monitored by the AI agent."
+    },
+    "/owner_alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/OwnerAlert" },
+      "description": "Proactive alerts generated by the AI tracking agent for the owner."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Registry of verified owner/manager accounts."
+    }
+  }
+}
