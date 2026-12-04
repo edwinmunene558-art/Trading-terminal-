@@ -19,22 +19,31 @@ import {
   Activity,
   FileSpreadsheet,
   ExternalLink,
+  Users,
+  UserPlus,
+  Search,
+  Phone,
 } from 'lucide-react';
 import { CATEGORY_BANNER_IMAGES, OWNER_WHATSAPP_WA_ME } from '../data/seedCatalog';
 import {
   connectOwnerGmail,
   createCrafisLedgerSpreadsheet,
+  createOwnerContact,
+  deleteOwnerContact,
   disconnectOwnerGmail,
   fetchGmailInbox,
+  fetchOwnerContacts,
   fetchSpreadsheetTabs,
   getGmailAccessToken,
   initGmailAuth,
   listOwnerSpreadsheets,
   readSheetPreview,
+  searchOwnerContacts,
   sendGmailMessage,
   trashGmailMessage,
   writeValuesToSheet,
   type GmailMessageSummary,
+  type GoogleContactSummary,
   type SpreadsheetFileSummary,
   type SpreadsheetSheetInfo,
 } from '../lib/gmailClient';
@@ -64,7 +73,7 @@ import type {
   ShareInfo,
 } from '../types';
 
-type OwnerTab = 'orders' | 'inventory' | 'ai_agent' | 'gmail' | 'sheets' | 'notifications';
+type OwnerTab = 'orders' | 'inventory' | 'ai_agent' | 'gmail' | 'sheets' | 'contacts' | 'notifications';
 
 interface OwnerDashboardViewProps {
   ownerToken: string | null;
@@ -118,6 +127,23 @@ type PendingSheetsConfirmation =
       sheetTitle: string;
       dataset: 'orders' | 'catalog';
       rowCount: number;
+    };
+
+type PendingContactsConfirmation =
+  | {
+      kind: 'create';
+      givenName: string;
+      familyName: string;
+      email: string;
+      phone: string;
+      address: string;
+      note: string;
+    }
+  | {
+      kind: 'delete';
+      resourceName: string;
+      name: string;
+      emailOrPhone: string;
     };
 
 export function OwnerDashboardView({
@@ -203,6 +229,22 @@ export function OwnerDashboardView({
   const [pendingSheetsConfirm, setPendingSheetsConfirm] =
     useState<PendingSheetsConfirmation | null>(null);
   const [executingSheetsAction, setExecutingSheetsAction] = useState(false);
+
+  // Owner Google Contacts Integration state
+  const [contactsList, setContactsList] = useState<GoogleContactSummary[]>([]);
+  const [contactSearchQuery, setContactSearchQuery] = useState('');
+  const [loadingContacts, setLoadingContacts] = useState(false);
+  const [contactsError, setContactsError] = useState('');
+  const [contactsSuccess, setContactsSuccess] = useState('');
+  const [contactGivenName, setContactGivenName] = useState('');
+  const [contactFamilyName, setContactFamilyName] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactAddress, setContactAddress] = useState('');
+  const [contactNote, setContactNote] = useState('');
+  const [pendingContactsConfirm, setPendingContactsConfirm] =
+    useState<PendingContactsConfirmation | null>(null);
+  const [executingContactsAction, setExecutingContactsAction] = useState(false);
 
   // Keep synced with WebSocket snapshots
   useEffect(() => {
@@ -727,6 +769,90 @@ export function OwnerDashboardView({
     }
   };
 
+  const handleLoadContacts = async () => {
+    setContactsError('');
+    setLoadingContacts(true);
+    try {
+      const items = contactSearchQuery.trim()
+        ? await searchOwnerContacts(contactSearchQuery.trim())
+        : await fetchOwnerContacts(40);
+      setContactsList(items);
+    } catch (err) {
+      setContactsError(err instanceof Error ? err.message : 'Unable to load Google Contacts.');
+    } finally {
+      setLoadingContacts(false);
+    }
+  };
+
+  const handleSearchContactsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await handleLoadContacts();
+  };
+
+  const openSaveOrderBuyerToContacts = (order: Order) => {
+    const nameParts = order.customerName.trim().split(/\s+/);
+    const givenName = nameParts[0] || order.customerName;
+    const familyName = nameParts.slice(1).join(' ');
+    setContactGivenName(givenName);
+    setContactFamilyName(familyName);
+    setContactEmail(order.customerEmail || '');
+    setContactPhone(order.customerPhone || '');
+    setContactAddress(`${order.shippingAddress}, ${order.shippingCity}`);
+    setContactNote(`CRAFIS MG SHOP Buyer · Order ${order.orderNumber}`);
+    setActiveTab('contacts');
+    if (gmailConnected) {
+      setPendingContactsConfirm({
+        kind: 'create',
+        givenName,
+        familyName,
+        email: order.customerEmail || '',
+        phone: order.customerPhone || '',
+        address: `${order.shippingAddress}, ${order.shippingCity}`,
+        note: `CRAFIS MG SHOP Buyer · Order ${order.orderNumber}`,
+      });
+    }
+  };
+
+  const handleExecuteConfirmedContactsAction = async () => {
+    if (!pendingContactsConfirm) return;
+    setExecutingContactsAction(true);
+    setContactsError('');
+    setContactsSuccess('');
+    try {
+      if (pendingContactsConfirm.kind === 'create') {
+        const created = await createOwnerContact({
+          givenName: pendingContactsConfirm.givenName,
+          familyName: pendingContactsConfirm.familyName,
+          email: pendingContactsConfirm.email,
+          phone: pendingContactsConfirm.phone,
+          organization: 'CRAFIS MG SHOP Customer',
+          address: pendingContactsConfirm.address,
+          note: pendingContactsConfirm.note,
+        });
+        setContactsList((prev) => [created, ...prev.filter((c) => c.resourceName !== created.resourceName)]);
+        setContactsSuccess(`Saved "${created.name}" to your Google Contacts.`);
+        setContactGivenName('');
+        setContactFamilyName('');
+        setContactEmail('');
+        setContactPhone('');
+        setContactAddress('');
+        setContactNote('');
+      } else if (pendingContactsConfirm.kind === 'delete') {
+        await deleteOwnerContact(pendingContactsConfirm.resourceName);
+        setContactsList((prev) =>
+          prev.filter((c) => c.resourceName !== pendingContactsConfirm.resourceName),
+        );
+        setContactsSuccess(`Deleted "${pendingContactsConfirm.name}" from Google Contacts.`);
+      }
+      setPendingContactsConfirm(null);
+    } catch (err) {
+      setContactsError(err instanceof Error ? err.message : 'Google Contacts action failed.');
+      setPendingContactsConfirm(null);
+    } finally {
+      setExecutingContactsAction(false);
+    }
+  };
+
   const totalRevenueKes = orders
     .filter((o) => o.status !== 'Cancelled')
     .reduce((sum, o) => sum + o.totalKes, 0);
@@ -837,6 +963,7 @@ export function OwnerDashboardView({
             ['ai_agent', 'Hourly AI & Agent'],
             ['gmail', gmailConnected ? 'Gmail Hub (Connected)' : 'Gmail Hub'],
             ['sheets', gmailConnected ? 'Google Sheets (Connected)' : 'Google Sheets'],
+            ['contacts', gmailConnected ? 'Contacts (Connected)' : 'Contacts'],
             ['notifications', `Email & SMS Logs (${notifications.length})`],
           ] as Array<[OwnerTab, string]>
         ).map(([tabKey, label]) => (
@@ -944,6 +1071,15 @@ export function OwnerDashboardView({
                       >
                         <Mail className="w-3.5 h-3.5 text-[#8C5A3C]" />
                         <span>Send via Gmail</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openSaveOrderBuyerToContacts(order)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#E4E1DA] text-xs font-medium hover:border-[#141413]"
+                      >
+                        <UserPlus className="w-3.5 h-3.5 text-[#8C5A3C]" />
+                        <span>Save to Contacts</span>
                       </button>
                     </div>
 
@@ -1878,6 +2014,290 @@ export function OwnerDashboardView({
         </div>
       )}
 
+      {/* TAB 4C: GOOGLE CONTACTS DIRECTORY */}
+      {activeTab === 'contacts' && (
+        <div className="space-y-6">
+          <div className="bg-white border border-[#E4E1DA] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-[#8C5A3C] font-medium">
+                <Users className="w-4 h-4" />
+                <span>Google Contacts Customer Directory</span>
+              </div>
+              <h2 className="font-display text-2xl font-semibold text-[#141413]">
+                Browse, Search &amp; Save Shopper Contacts
+              </h2>
+              <p className="text-sm text-[#57544E]">
+                {gmailConnected && gmailUser
+                  ? `Connected as ${gmailUser.email}. View your Google Contacts, save repeat buyers, or start WhatsApp & Gmail outreach directly.`
+                  : 'Connect your Google account (owner-only) to access your Google Contacts and save buyers into your directory.'}
+              </p>
+            </div>
+
+            {gmailConnected ? (
+              <button
+                type="button"
+                disabled={loadingContacts}
+                onClick={handleLoadContacts}
+                className="inline-flex items-center gap-1.5 px-4 py-2 border border-[#E4E1DA] text-xs uppercase tracking-wider font-medium hover:border-[#141413] self-start md:self-auto"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingContacts ? 'animate-spin' : ''}`} />
+                <span>Load Contacts</span>
+              </button>
+            ) : (
+              <button type="button" onClick={handleConnectGmail} className="gsi-material-button">
+                <span className="gsi-material-button-icon">
+                  <svg viewBox="0 0 48 48" className="w-[18px] h-[18px] block">
+                    <path
+                      fill="#EA4335"
+                      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                    />
+                    <path
+                      fill="#4285F4"
+                      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                    />
+                  </svg>
+                </span>
+                <span>Sign in with Google</span>
+              </button>
+            )}
+          </div>
+
+          {contactsError && (
+            <p className="p-3 bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]">
+              {contactsError}
+            </p>
+          )}
+          {contactsSuccess && (
+            <p className="p-3 bg-[#F0FDF4] border border-[#BBF7D0] text-xs text-[#166534]">
+              {contactsSuccess}
+            </p>
+          )}
+
+          {gmailConnected && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Left: Create Contact Form */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!contactGivenName.trim()) return;
+                  setPendingContactsConfirm({
+                    kind: 'create',
+                    givenName: contactGivenName.trim(),
+                    familyName: contactFamilyName.trim(),
+                    email: contactEmail.trim(),
+                    phone: contactPhone.trim(),
+                    address: contactAddress.trim(),
+                    note: contactNote.trim(),
+                  });
+                }}
+                className="lg:col-span-5 bg-white border border-[#E4E1DA] p-5 space-y-3.5"
+              >
+                <div className="flex items-center gap-2 border-b border-[#E4E1DA] pb-2.5">
+                  <UserPlus className="w-4 h-4 text-[#8C5A3C]" />
+                  <h3 className="font-display text-2xl font-semibold">Add Customer Contact</h3>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-wider text-[#57544E] mb-1">
+                      First Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={contactGivenName}
+                      onChange={(e) => setContactGivenName(e.target.value)}
+                      placeholder="Amina"
+                      className="w-full px-3 py-2 border border-[#E4E1DA] text-sm focus:outline-none focus:border-[#141413]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-wider text-[#57544E] mb-1">
+                      Last Name
+                    </label>
+                    <input
+                      type="text"
+                      value={contactFamilyName}
+                      onChange={(e) => setContactFamilyName(e.target.value)}
+                      placeholder="Wanjiku"
+                      className="w-full px-3 py-2 border border-[#E4E1DA] text-sm focus:outline-none focus:border-[#141413]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider text-[#57544E] mb-1">
+                    Phone / WhatsApp
+                  </label>
+                  <input
+                    type="tel"
+                    value={contactPhone}
+                    onChange={(e) => setContactPhone(e.target.value)}
+                    placeholder="+254 7XX XXX XXX"
+                    className="w-full px-3 py-2 border border-[#E4E1DA] text-sm focus:outline-none focus:border-[#141413]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider text-[#57544E] mb-1">
+                    Email
+                  </label>
+                  <input
+                    type="email"
+                    value={contactEmail}
+                    onChange={(e) => setContactEmail(e.target.value)}
+                    placeholder="customer@gmail.com"
+                    className="w-full px-3 py-2 border border-[#E4E1DA] text-sm focus:outline-none focus:border-[#141413]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider text-[#57544E] mb-1">
+                    Delivery Address
+                  </label>
+                  <input
+                    type="text"
+                    value={contactAddress}
+                    onChange={(e) => setContactAddress(e.target.value)}
+                    placeholder="Kilimani, Nairobi"
+                    className="w-full px-3 py-2 border border-[#E4E1DA] text-sm focus:outline-none focus:border-[#141413]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider text-[#57544E] mb-1">
+                    Note
+                  </label>
+                  <input
+                    type="text"
+                    value={contactNote}
+                    onChange={(e) => setContactNote(e.target.value)}
+                    placeholder="Preferred size or VIP note"
+                    className="w-full px-3 py-2 border border-[#E4E1DA] text-sm focus:outline-none focus:border-[#141413]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-3 bg-[#141413] text-[#F8F7F4] text-xs uppercase tracking-[0.14em] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#2A2927]"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Review &amp; Save to Google Contacts</span>
+                </button>
+              </form>
+
+              {/* Right: Search & Directory List */}
+              <div className="lg:col-span-7 bg-white border border-[#E4E1DA] p-5 space-y-4">
+                <form onSubmit={handleSearchContactsSubmit} className="flex flex-col sm:flex-row gap-2.5">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-[#57544E] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="search"
+                      value={contactSearchQuery}
+                      onChange={(e) => setContactSearchQuery(e.target.value)}
+                      placeholder="Search contacts by name, email, or phone..."
+                      className="w-full pl-9 pr-3 py-2 border border-[#E4E1DA] text-sm focus:outline-none focus:border-[#141413]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={loadingContacts}
+                    className="px-4 py-2 bg-[#141413] text-[#F8F7F4] text-xs uppercase tracking-wider font-medium hover:bg-[#2A2927]"
+                  >
+                    {loadingContacts ? 'Searching...' : 'Search'}
+                  </button>
+                </form>
+
+                {loadingContacts ? (
+                  <p className="text-xs text-[#57544E]">Loading Google Contacts...</p>
+                ) : contactsList.length === 0 ? (
+                  <p className="text-xs text-[#57544E]">
+                    Click &ldquo;Load Contacts&rdquo; above to view your Google Contacts or search by name/phone.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#E4E1DA] max-h-[480px] overflow-y-auto">
+                    {contactsList.map((contact) => {
+                      const cleanPhone = contact.phone.replace(/[^0-9]/g, '');
+                      return (
+                        <div key={contact.resourceName} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="min-w-0 space-y-0.5">
+                            <p className="text-sm font-medium text-[#141413] truncate">
+                              {contact.name}
+                            </p>
+                            <p className="text-xs text-[#57544E] truncate">
+                              {[contact.email, contact.phone].filter(Boolean).join(' · ') || 'No email or phone'}
+                            </p>
+                            {(contact.organization || contact.address) && (
+                              <p className="text-[11px] text-[#8E8A82] truncate">
+                                {[contact.organization, contact.address].filter(Boolean).join(' · ')}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {contact.email && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setComposeTo(contact.email);
+                                  setComposeSubject('Hello from CRAFIS MG SHOP');
+                                  setComposeBody(`Hello ${contact.name},\n\n`);
+                                  setActiveTab('gmail');
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#E4E1DA] text-xs hover:border-[#141413]"
+                              >
+                                <Mail className="w-3 h-3 text-[#8C5A3C]" />
+                                <span>Email</span>
+                              </button>
+                            )}
+                            {cleanPhone && (
+                              <a
+                                href={`https://wa.me/${cleanPhone}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#E4E1DA] text-xs hover:border-[#141413]"
+                              >
+                                <Phone className="w-3 h-3 text-[#8C5A3C]" />
+                                <span>WhatsApp</span>
+                              </a>
+                            )}
+                            {contact.source === 'connections' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPendingContactsConfirm({
+                                    kind: 'delete',
+                                    resourceName: contact.resourceName,
+                                    name: contact.name,
+                                    emailOrPhone: contact.email || contact.phone || 'Contact record',
+                                  })
+                                }
+                                title="Delete contact from Google Contacts"
+                                className="p-1.5 text-[#8E8A82] hover:text-[#991B1B]"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* TAB 5: EMAIL & SMS LOGS */}
       {activeTab === 'notifications' && (
         <div className="space-y-3">
@@ -2069,6 +2489,88 @@ export function OwnerDashboardView({
                 className="px-5 py-2 bg-[#141413] text-white text-xs uppercase tracking-wider font-medium hover:bg-[#2A2927]"
               >
                 {executingSheetsAction ? 'Writing Sheet...' : 'Confirm & Update Sheet'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* MANDATORY GOOGLE CONTACTS CONFIRMATION DIALOG */}
+      {pendingContactsConfirm && (
+        <div
+          className="fixed inset-0 z-50 bg-[#141413]/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !executingContactsAction && setPendingContactsConfirm(null)}
+        >
+          <div
+            className="bg-white border border-[#E4E1DA] max-w-lg w-full p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="font-display text-2xl font-semibold text-[#141413]">
+              {pendingContactsConfirm.kind === 'create'
+                ? 'Confirm Saving to Google Contacts?'
+                : 'Confirm Deleting Google Contact?'}
+            </h3>
+
+            {pendingContactsConfirm.kind === 'create' ? (
+              <div className="space-y-1.5 text-xs text-[#57544E] bg-[#F8F7F4] border border-[#E4E1DA] p-4">
+                <p>
+                  <strong className="text-[#141413]">Name:</strong>{' '}
+                  {`${pendingContactsConfirm.givenName} ${pendingContactsConfirm.familyName}`.trim()}
+                </p>
+                {pendingContactsConfirm.phone && (
+                  <p>
+                    <strong className="text-[#141413]">Phone:</strong> {pendingContactsConfirm.phone}
+                  </p>
+                )}
+                {pendingContactsConfirm.email && (
+                  <p>
+                    <strong className="text-[#141413]">Email:</strong> {pendingContactsConfirm.email}
+                  </p>
+                )}
+                {pendingContactsConfirm.address && (
+                  <p>
+                    <strong className="text-[#141413]">Address:</strong> {pendingContactsConfirm.address}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1.5 text-xs text-[#57544E] bg-[#F8F7F4] border border-[#E4E1DA] p-4">
+                <p>
+                  <strong className="text-[#141413]">Contact:</strong> {pendingContactsConfirm.name}
+                </p>
+                <p>
+                  <strong className="text-[#141413]">Details:</strong>{' '}
+                  {pendingContactsConfirm.emailOrPhone}
+                </p>
+                <p className="pt-1 text-[#991B1B]">
+                  This permanently removes the selected contact from your Google Contacts.
+                </p>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={executingContactsAction}
+                onClick={() => setPendingContactsConfirm(null)}
+                className="px-4 py-2 border border-[#E4E1DA] text-xs uppercase tracking-wider"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={executingContactsAction}
+                onClick={handleExecuteConfirmedContactsAction}
+                className={`px-5 py-2 text-xs uppercase tracking-wider font-medium text-white ${
+                  pendingContactsConfirm.kind === 'delete'
+                    ? 'bg-[#991B1B] hover:bg-[#7F1D1D]'
+                    : 'bg-[#141413] hover:bg-[#2A2927]'
+                }`}
+              >
+                {executingContactsAction
+                  ? 'Processing...'
+                  : pendingContactsConfirm.kind === 'create'
+                    ? 'Confirm & Save Contact'
+                    : 'Confirm Delete'}
               </button>
             </div>
           </div>

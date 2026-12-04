@@ -32,6 +32,16 @@ export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/drive.readonly',
   'https://www.googleapis.com/auth/spreadsheets',
   'https://www.googleapis.com/auth/spreadsheets.readonly',
+  'https://www.googleapis.com/auth/contacts',
+  'https://www.googleapis.com/auth/contacts.other.readonly',
+  'https://www.googleapis.com/auth/contacts.readonly',
+  'https://www.googleapis.com/auth/directory.readonly',
+  'https://www.googleapis.com/auth/user.addresses.read',
+  'https://www.googleapis.com/auth/user.birthday.read',
+  'https://www.googleapis.com/auth/user.emails.read',
+  'https://www.googleapis.com/auth/user.gender.read',
+  'https://www.googleapis.com/auth/user.organization.read',
+  'https://www.googleapis.com/auth/user.phonenumbers.read',
 ];
 
 export const GMAIL_SCOPES = WORKSPACE_SCOPES;
@@ -433,5 +443,200 @@ export async function writeValuesToSheet(
   }
   const data = (await resp.json()) as { updatedRows?: number };
   return { updatedRows: data.updatedRows ?? rows.length };
+}
+
+export interface GoogleContactSummary {
+  resourceName: string;
+  etag?: string;
+  name: string;
+  email: string;
+  phone: string;
+  organization: string;
+  address: string;
+  source: 'connections' | 'other';
+}
+
+interface RawPersonResource {
+  resourceName?: string;
+  etag?: string;
+  names?: Array<{ displayName?: string }>;
+  emailAddresses?: Array<{ value?: string }>;
+  phoneNumbers?: Array<{ value?: string; canonicalForm?: string }>;
+  organizations?: Array<{ name?: string; title?: string }>;
+  addresses?: Array<{ formattedValue?: string }>;
+}
+
+function mapPersonToSummary(
+  person: RawPersonResource,
+  source: 'connections' | 'other',
+): GoogleContactSummary | null {
+  if (!person.resourceName) return null;
+  const name =
+    person.names?.[0]?.displayName ||
+    person.emailAddresses?.[0]?.value ||
+    person.phoneNumbers?.[0]?.value ||
+    'Unnamed Contact';
+  const email = person.emailAddresses?.[0]?.value || '';
+  const phone = person.phoneNumbers?.[0]?.value || person.phoneNumbers?.[0]?.canonicalForm || '';
+  const org = person.organizations?.[0];
+  const organization = [org?.title, org?.name].filter(Boolean).join(' · ');
+  const address = person.addresses?.[0]?.formattedValue || '';
+
+  return {
+    resourceName: person.resourceName,
+    etag: person.etag,
+    name,
+    email,
+    phone,
+    organization,
+    address,
+    source,
+  };
+}
+
+export async function fetchOwnerContacts(pageSize = 40): Promise<GoogleContactSummary[]> {
+  if (!cachedAccessToken) {
+    throw new Error('Connect Google Workspace first to browse your Google Contacts.');
+  }
+
+  const connResp = await fetch(
+    `https://people.googleapis.com/v1/people/me/connections?personFields=names,emailAddresses,phoneNumbers,addresses,organizations&pageSize=${pageSize}&sortOrder=FIRST_NAME_ASCENDING`,
+    {
+      headers: { Authorization: `Bearer ${cachedAccessToken}` },
+    },
+  );
+  if (!connResp.ok) {
+    if (connResp.status === 401) {
+      cachedAccessToken = null;
+      throw new Error('Google session expired. Please sign in with Google again.');
+    }
+    throw new Error(`Unable to load Google Contacts (${connResp.status}).`);
+  }
+
+  const connData = (await connResp.json()) as { connections?: RawPersonResource[] };
+  const primary = (connData.connections || [])
+    .map((p) => mapPersonToSummary(p, 'connections'))
+    .filter((c): c is GoogleContactSummary => c !== null);
+
+  // Also include recent "Other contacts" (read-only) if available
+  try {
+    const otherResp = await fetch(
+      'https://people.googleapis.com/v1/otherContacts?readMask=names,emailAddresses,phoneNumbers&pageSize=20',
+      {
+        headers: { Authorization: `Bearer ${cachedAccessToken}` },
+      },
+    );
+    if (otherResp.ok) {
+      const otherData = (await otherResp.json()) as { otherContacts?: RawPersonResource[] };
+      const existingEmails = new Set(primary.map((c) => c.email.toLowerCase()).filter(Boolean));
+      for (const raw of otherData.otherContacts || []) {
+        const mapped = mapPersonToSummary(raw, 'other');
+        if (mapped && (!mapped.email || !existingEmails.has(mapped.email.toLowerCase()))) {
+          primary.push(mapped);
+        }
+      }
+    }
+  } catch {
+    // Other contacts optional
+  }
+
+  return primary;
+}
+
+export async function searchOwnerContacts(query: string): Promise<GoogleContactSummary[]> {
+  if (!cachedAccessToken) {
+    throw new Error('Connect Google Workspace first to search Google Contacts.');
+  }
+  const resp = await fetch(
+    `https://people.googleapis.com/v1/people:searchContacts?query=${encodeURIComponent(query)}&readMask=names,emailAddresses,phoneNumbers,addresses,organizations&pageSize=25`,
+    {
+      headers: { Authorization: `Bearer ${cachedAccessToken}` },
+    },
+  );
+  if (!resp.ok) {
+    if (resp.status === 401) {
+      cachedAccessToken = null;
+      throw new Error('Google session expired. Please sign in with Google again.');
+    }
+    throw new Error(`Unable to search Google Contacts (${resp.status}).`);
+  }
+  const data = (await resp.json()) as { results?: Array<{ person?: RawPersonResource }> };
+  return (data.results || [])
+    .map((r) => (r.person ? mapPersonToSummary(r.person, 'connections') : null))
+    .filter((c): c is GoogleContactSummary => c !== null);
+}
+
+export async function createOwnerContact(input: {
+  givenName: string;
+  familyName?: string;
+  email?: string;
+  phone?: string;
+  organization?: string;
+  address?: string;
+  note?: string;
+}): Promise<GoogleContactSummary> {
+  if (!cachedAccessToken) {
+    throw new Error('Connect Google Workspace first before adding contacts.');
+  }
+  const payload: Record<string, unknown> = {
+    names: [{ givenName: input.givenName.trim(), familyName: input.familyName?.trim() || undefined }],
+  };
+  if (input.email?.trim()) {
+    payload.emailAddresses = [{ value: input.email.trim(), type: 'home' }];
+  }
+  if (input.phone?.trim()) {
+    payload.phoneNumbers = [{ value: input.phone.trim(), type: 'mobile' }];
+  }
+  if (input.organization?.trim()) {
+    payload.organizations = [{ name: input.organization.trim() }];
+  }
+  if (input.address?.trim()) {
+    payload.addresses = [{ formattedValue: input.address.trim() }];
+  }
+  if (input.note?.trim()) {
+    payload.biographies = [{ value: input.note.trim(), contentType: 'TEXT_PLAIN' }];
+  }
+
+  const resp = await fetch(
+    'https://people.googleapis.com/v1/people:createContact?personFields=names,emailAddresses,phoneNumbers,addresses,organizations',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cachedAccessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!resp.ok) {
+    const errText = await resp.text();
+    throw new Error(`Failed to create Google Contact (${resp.status}): ${errText.slice(0, 140)}`);
+  }
+  const created = (await resp.json()) as RawPersonResource;
+  return (
+    mapPersonToSummary(created, 'connections') || {
+      resourceName: created.resourceName || `people/${Date.now()}`,
+      name: `${input.givenName} ${input.familyName || ''}`.trim(),
+      email: input.email || '',
+      phone: input.phone || '',
+      organization: input.organization || '',
+      address: input.address || '',
+      source: 'connections',
+    }
+  );
+}
+
+export async function deleteOwnerContact(resourceName: string): Promise<void> {
+  if (!cachedAccessToken) {
+    throw new Error('Connect Google Workspace first.');
+  }
+  const cleanResource = resourceName.replace(/^\/+/, '');
+  const resp = await fetch(`https://people.googleapis.com/v1/${cleanResource}:deleteContact`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${cachedAccessToken}` },
+  });
+  if (!resp.ok) {
+    throw new Error(`Failed to delete Google Contact (${resp.status}).`);
+  }
 }
 
